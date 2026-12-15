@@ -1,0 +1,4 @@
+'OpModeAutomatic!' - Node auf Automatik setzen
+'OpModeInverterStop!' - Node Inverter stoppen
+'OpModeManual!' - Node auf Handbetrieb setzen
+'OpModeTuStop!' - Node stoppen (Container und Inverter)
