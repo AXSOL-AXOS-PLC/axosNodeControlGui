@@ -6,12 +6,13 @@ import shlex
 import tkinter as tk
 from dataclasses import dataclass, field
 from ipaddress import ip_address
+from os import environ
 from pathlib import Path
 from queue import Empty, Queue
+from tempfile import NamedTemporaryFile
 from threading import Thread, Timer
 from time import monotonic
 from tkinter import messagebox, ttk
-from tkinter.scrolledtext import ScrolledText
 from uuid import uuid4
 
 import paramiko
@@ -21,8 +22,36 @@ from mqtt_response import COMMAND_MODES, DEFAULT_PROJECT, MODE_NAMES, Broker, Co
 
 
 BASE_DIR = Path(__file__).resolve().parent
+SETTINGS_FILE = Path(environ.get("LOCALAPPDATA") or Path.home() / ".config") / "AxosNodeControl" / "settings.json"
 COMMAND_FILE = "/home/configs/node/sshcommand"
 TIMEOUT = 10
+PALETTES = {
+    "light": {
+        "window": "#f0f0f0",
+        "surface": "#ffffff",
+        "text": "#1f2937",
+        "muted": "#475569",
+        "button": "#f4f4f5",
+        "border": "#a7adb7",
+        "selection": "#c8def7",
+        "success": "#86d9a1",
+        "pending": ("#ffcf66", "#fff1c9"),
+        "error": "#fa9298",
+    },
+    "dark": {
+        "window": "#181818",
+        "surface": "#1f1f1f",
+        "text": "#d4d4d4",
+        "muted": "#ababab",
+        "button": "#2b2b2b",
+        "border": "#474747",
+        "selection": "#264f78",
+        "focus": "#3794ff",
+        "success": "#23643d",
+        "pending": ("#875611", "#613d12"),
+        "error": "#913647",
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -31,6 +60,60 @@ class Node:
     ip: str
     password: str = field(repr=False)
     broker: Broker | None = None
+
+
+def load_theme(path):
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "light"
+    return "dark" if isinstance(settings, dict) and settings.get("theme") == "dark" else "light"
+
+
+def save_theme(path, theme):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temporary_path = Path(file.name)
+    try:
+        with file:
+            json.dump({"theme": theme}, file)
+        temporary_path.replace(path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def update_windows_caption(root, theme):
+    if root.tk.call("tk", "windowingsystem") != "win32" or not root.winfo_ismapped():
+        return
+
+    from ctypes import WinDLL, byref, sizeof, wintypes
+
+    user32 = WinDLL("user32")
+    dwmapi = WinDLL("dwmapi")
+    get_ancestor = user32.GetAncestor
+    get_ancestor.argtypes = (wintypes.HWND, wintypes.UINT)
+    get_ancestor.restype = wintypes.HWND
+    # Tk exposes a child HWND. DWM attributes belong on its top-level window.
+    hwnd = get_ancestor(root.winfo_id(), 2)  # GA_ROOT
+    if not hwnd:
+        return
+
+    set_attribute = dwmapi.DwmSetWindowAttribute
+    set_attribute.argtypes = (wintypes.HWND, wintypes.DWORD, wintypes.LPCVOID, wintypes.DWORD)
+    dark = theme == "dark"
+    # Explicit colors also support the app's dark setting on a light Windows desktop.
+    palette = PALETTES[theme]
+    caption = text = 0xFFFFFFFF  # DWMWA_COLOR_DEFAULT
+    if dark:
+        caption = int.from_bytes(bytes.fromhex(palette["window"][1:]), "little")
+        text = int.from_bytes(bytes.fromhex(palette["text"][1:]), "little")
+    attributes = (
+        (20, wintypes.BOOL(dark)),  # DWMWA_USE_IMMERSIVE_DARK_MODE
+        (35, wintypes.DWORD(caption)),  # DWMWA_CAPTION_COLOR
+        (36, wintypes.DWORD(text)),  # DWMWA_TEXT_COLOR
+    )
+    for attribute, value in attributes:
+        set_attribute(hwnd, attribute, byref(value), sizeof(value))
 
 
 def parse_ip(value, label):
@@ -219,9 +302,21 @@ def dispatch_command(node, command, target_label, progress, mode_reported=None):
 
 def show_controls(root, nodes, commands):
     root.title("Axos Node Control")
-    root.resizable(False, False)
+    root.resizable(True, True)
+    root.rowconfigure(1, weight=1)
+    root.columnconfigure(0, weight=1)
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    theme = load_theme(SETTINGS_FILE)
+    toolbar = ttk.Frame(root, padding=(12, 4))
+    toolbar.grid(row=0, column=0, sticky="ew")
+    settings_button = ttk.Menubutton(toolbar, text="Einstellungen", style="Settings.TMenubutton", takefocus=True)
+    settings_button.grid(sticky="w")
+    settings_menu = tk.Menu(settings_button, tearoff=False)
+    settings_button.configure(menu=settings_menu)
     panel = ttk.Frame(root, padding=18)
-    panel.grid(sticky="nsew")
+    panel.grid(row=1, column=0, sticky="nsew")
+    panel.columnconfigure(0, weight=1)
     monitor_events = Queue()
     monitor = None
     monitor_generation = 0
@@ -245,23 +340,96 @@ def show_controls(root, nodes, commands):
     targets.current(0)
 
     def paint_buttons():
+        palette = PALETTES[theme]
         target_index = targets.current()
         enabled = target_index >= 0 and active_command is None
         for command, button in buttons:
-            color = "#f4f4f5"
+            color = palette["button"]
             if observed_mode is not None and COMMAND_MODES.get(command) == observed_mode:
-                color = "#86d9a1"
+                color = palette["success"]
             if command == active_command and not command_confirmed:
-                colors = ("#ffcf66", "#fff1c9")
+                colors = palette["pending"]
                 phase = int((monotonic() - command_started) / 0.4) % len(colors)
                 color = colors[phase]
             if (target_index, command) == failed_command:
-                color = "#fa9298"
+                color = palette["error"]
             button.configure(
                 background=color,
                 activebackground=color,
+                foreground=palette["text"],
+                activeforeground=palette["text"],
+                disabledforeground=palette["muted"],
+                highlightbackground=palette["window"],
+                highlightcolor=palette.get("focus", palette["border"]),
                 state="normal" if enabled else "disabled",
             )
+
+    def apply_theme():
+        palette = PALETTES[theme]
+        window, surface = palette["window"], palette["surface"]
+        text, border, selection = palette["text"], palette["border"], palette["selection"]
+        root.configure(background=window)
+        settings_menu.configure(
+            background=window, foreground=text,
+            activebackground=selection, activeforeground=text,
+        )
+        settings_menu.entryconfigure(
+            0, label="Light Stil aktivieren" if theme == "dark" else "Dark Stil aktivieren"
+        )
+        style.configure("TFrame", background=window)
+        style.configure("TLabel", background=window, foreground=text)
+        style.configure(
+            "Settings.TMenubutton", background=window, foreground=text, arrowcolor=text,
+            bordercolor=window, lightcolor=window, darkcolor=window,
+        )
+        style.map(
+            "Settings.TMenubutton", background=[("active", selection), ("pressed", selection)],
+            bordercolor=[("focus", palette.get("focus", border))],
+        )
+        style.configure(
+            "TCombobox", fieldbackground=surface, foreground=text,
+            background=palette["button"], arrowcolor=text, bordercolor=border,
+            lightcolor=border, darkcolor=border, selectbackground=selection, selectforeground=text,
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", surface), ("disabled", window)],
+            foreground=[("disabled", palette["muted"])],
+            background=[("active", selection), ("pressed", selection)],
+            lightcolor=[("focus", border), ("pressed", border)],
+            darkcolor=[("focus", border), ("pressed", border)],
+            bordercolor=[("focus", palette.get("focus", text))],
+        )
+        style.configure(
+            "Vertical.TScrollbar", background=palette["button"], troughcolor=surface,
+            arrowcolor=text, bordercolor=border, lightcolor=border, darkcolor=border,
+        )
+        style.map("Vertical.TScrollbar", background=[("active", selection), ("pressed", selection)])
+        status.configure(
+            background=surface, foreground=text, highlightbackground=border,
+            highlightcolor=palette.get("focus", border), selectbackground=selection, selectforeground=text,
+        )
+        # Ttk uses a classic Listbox to render the combobox popup.
+        popup = targets.tk.call("ttk::combobox::PopdownWindow", targets)
+        targets.tk.call(
+            f"{popup}.f.l", "configure", "-background", surface, "-foreground", text,
+            "-selectbackground", selection, "-selectforeground", text,
+        )
+        paint_buttons()
+        update_windows_caption(root, theme)
+
+    def apply_caption_on_map(event):
+        if event.widget is root:
+            update_windows_caption(root, theme)
+
+    def toggle_theme():
+        nonlocal theme
+        theme = "light" if theme == "dark" else "dark"
+        apply_theme()
+        try:
+            save_theme(SETTINGS_FILE, theme)
+        except OSError as error:
+            messagebox.showerror("Einstellungen", f"Speichern fehlgeschlagen. {error}", parent=root)
 
     def set_status(message):
         status.configure(state="normal")
@@ -394,25 +562,41 @@ def show_controls(root, nodes, commands):
             text=label,
             command=lambda selected=command: send_selected(selected),
             anchor="w",
-            foreground="#1f2937",
-            disabledforeground="#475569",
             padx=12,
             pady=6,
         )
         button.grid(sticky="ew", pady=(0, 6))
         buttons.append((command, button))
     targets.bind("<<ComboboxSelected>>", select_target)
-    status = ScrolledText(
-        panel,
+    status_panel = ttk.Frame(panel)
+    status_row = panel.grid_size()[1]
+    status_panel.grid(row=status_row, column=0, sticky="nsew", pady=(6, 0))
+    panel.rowconfigure(status_row, weight=1)
+    status_panel.rowconfigure(0, weight=1)
+    status_panel.columnconfigure(0, weight=1)
+    status = tk.Text(
+        status_panel,
         width=1,
         height=4,
         wrap="word",
         font="TkDefaultFont",
         padx=6,
         pady=4,
+        borderwidth=0,
+        highlightthickness=1,
         state="disabled",
     )
-    status.grid(sticky="ew", pady=(6, 0))
+    status.grid(row=0, column=0, sticky="nsew")
+    scrollbar = ttk.Scrollbar(status_panel, orient="vertical", command=status.yview)
+    scrollbar.grid(row=0, column=1, sticky="ns")
+    status.configure(yscrollcommand=scrollbar.set)
+    settings_menu.add_command(command=toggle_theme)
+    root.bind("<Map>", apply_caption_on_map, add="+")
+    apply_theme()
+    root.update_idletasks()
+    width, height = root.winfo_reqwidth(), root.winfo_reqheight()
+    root.minsize(width, height)
+    root.geometry(f"{width}x{height}")
     monitor_timer = root.after(100, poll_monitor)
     root.bind("<Destroy>", close_window, add="+")
     select_target()
@@ -422,7 +606,7 @@ def main():
     root = tk.Tk()
     root.withdraw()
     try:
-        nodes = load_nodes(BASE_DIR / ".env")
+        nodes = load_nodes(BASE_DIR.parent / ".env")
         commands = load_commands(BASE_DIR / "validCommands")
     except FileNotFoundError as error:
         messagebox.showerror(

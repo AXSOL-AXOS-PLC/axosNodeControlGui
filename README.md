@@ -2,15 +2,11 @@
 
 ## Einrichtung unter Windows
 
-Voraussetzung ist Python 3 mit Tkinter. Diese Befehle einmal in PowerShell im Projektordner ausführen.
+Unter Windows x64 prüft `Start.cmd` Python, Tkinter und die benötigten Python-Pakete. Bei Bedarf legt es `.app/.venv` an und installiert fehlende Komponenten aus `.app/installers`. Wenn dort Dateien fehlen, nutzt es python.org oder PyPI.
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-```
+Für einen Rechner ohne Internet den Projektordner einschließlich `.app/installers` kopieren. Der Ordner enthält den Windows-x64-Installer für Python 3.14 mit Tkinter und pip sowie die Offline-Pakete für Python 3.13 und 3.14. `.app/.venv` wird auf dem Zielrechner erstellt.
 
-In `.env` unter `NODES` für jeden Controller ein JSON-Objekt mit `name`, `ip` und `root_password` eintragen. Die Namen erscheinen zusammen mit den IP-Adressen im Auswahlfeld.
+Beim ersten Start `.env.example` als `.env` kopieren. Darin unter `NODES` für jeden Controller ein JSON-Objekt mit `name`, `ip` und `root_password` eintragen. Die Namen erscheinen zusammen mit den IP-Adressen im Auswahlfeld.
 
 ```dotenv
 NODES='[
@@ -25,7 +21,7 @@ Die bisherige Konfiguration mit `NODE_IP` und `ROOT_PASSWORD` funktioniert weite
 
 ## MQTT-Rückmeldung
 
-Für MQTT bekommt jeder Node in `NODES` ein zusätzliches Objekt `mqtt`. Das Beispiel in [.env.example](.env.example) enthält zwei vollständige Nodes. Bei einer bestehenden Installation einmal `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` ausführen.
+Für MQTT bekommt jeder Node in `NODES` ein zusätzliches Objekt `mqtt`. Das Beispiel in [.env.example](.env.example) enthält zwei vollständige Nodes.
 
 ```json
 "mqtt": {
@@ -55,9 +51,11 @@ Der Wert 0 steht für `unknown`. Die Payload enthält keine Befehls-ID. Die App 
 
 ## Bedienung
 
-`Start.cmd` doppelklicken, den gewünschten Node auswählen und auf den passenden Befehlsbutton klicken. Die Buttons stammen aus `validCommands`. Beim Start ist der erste konfigurierte Node vorausgewählt. Der Controller muss SSH auf Port 22 und die Anmeldung als `root` mit Passwort erlauben.
+`Start.cmd` doppelklicken, den gewünschten Node auswählen und auf den passenden Befehlsbutton klicken. Die Buttons stammen aus `.app/validCommands`. Beim Start ist der erste konfigurierte Node vorausgewählt. Der Controller muss SSH auf Port 22 und die Anmeldung als `root` mit Passwort erlauben.
 
-Die App abonniert den MQTT-Modus des ausgewählten Nodes beim Start und bei jedem Node-Wechsel. Einen beim Broker gespeicherten Modus zeigt sie sofort an. Andernfalls wartet sie auf die nächste Veröffentlichung. Grün markiert den empfangenen MQTT-Modus. Der gedrückte Button blinkt gelb, solange der Versand oder die Rückmeldung aussteht. Bei einem Fehler oder MQTT-Timeout leuchtet er kurz rot. Das scrollbare Statusfeld zeigt die Details bei fester Fenstergröße.
+Die App abonniert den MQTT-Modus des ausgewählten Nodes beim Start und bei jedem Node-Wechsel. Einen beim Broker gespeicherten Modus zeigt sie sofort an. Andernfalls wartet sie auf die nächste Veröffentlichung. Grün markiert den empfangenen MQTT-Modus. Der gedrückte Button blinkt gelb, solange der Versand oder die Rückmeldung aussteht. Bei einem Fehler oder MQTT-Timeout leuchtet er kurz rot. Das scrollbare Statusfeld wächst beim Vergrößern des Fensters mit. Neue Meldungen verändern die gewählte Fenstergröße nicht.
+
+Unter **Einstellungen** kannst du mit **Dark Stil aktivieren** oder **Light Stil aktivieren** zum jeweils anderen Stil wechseln. Der dunkle Stil ist an VS Code angelehnt. Die Windows-Titelleiste folgt der Auswahl. Die App speichert den Stil für dein Windows-Konto und lädt ihn beim nächsten Start.
 
 Für jeden Befehl öffnet die App eine eigene SSH-Verbindung. Sie schreibt den Befehl mit Zeilenumbruch in eine temporäre Datei unter `/home/configs/node/` und benennt die Datei anschließend in `sshcommand` um. Jede Sendung verwendet einen eigenen temporären Dateinamen. Sobald die SSH-Serverantwort vorliegt, schließt die App die SSH-Verbindung und meldet das Ablegen der Datei. Bei konfiguriertem MQTT ergänzt sie den gemeldeten Modus.
 
