@@ -60,7 +60,7 @@ Für den SSH-Versand mit Dateibestätigung genügt je Node ein Eintrag mit `name
 
 Das Antwort-Topic lautet `<project>/Node/1/cmdResponse`, zum Beispiel `ENCI2609/Node/1/cmdResponse`. Der Broker-Benutzer braucht Leserechte für dieses Topic.
 
-Für die Bestätigung eines Befehls wartet die App vor dem SSH-Versand auf das MQTT-Abonnement. Sie berücksichtigt neue Nachrichten ab dem Start des SSH-Schreibbefehls und ignoriert gespeicherte Nachrichten. Nach dem Versand wartet sie bis zu zehn Sekunden auf den erwarteten `node_opMode`. Bei einem anderen Modus zeigt sie nach Ablauf den zuletzt empfangenen Wert an. Falls das Abonnement fehlschlägt, läuft der SSH-Versand weiter und die App meldet die fehlende Rückmeldung.
+Für die Bestätigung eines Befehls wartet die App vor dem SSH-Versand auf das MQTT-Abonnement. Sie berücksichtigt neue Nachrichten ab dem Start des SSH-Schreibbefehls und ignoriert gespeicherte Nachrichten. Nach dem Versand wartet sie bis zu zehn Sekunden auf den Sollwert im zugehörigen MQTT-Feld. Bei einem anderen Modus zeigt sie nach Ablauf den zuletzt empfangenen Wert an. Falls das Abonnement fehlschlägt, läuft der SSH-Versand weiter und die App meldet die fehlende Rückmeldung.
 
 | SSH-Befehl | Erwarteter Wert | Modus |
 | --- | --- | --- |
@@ -71,9 +71,20 @@ Für die Bestätigung eines Befehls wartet die App vor dem SSH-Versand auf das M
 
 Der Wert 0 steht für `unknown`. Die Payload enthält keine Befehls-ID. Die App beobachtet den gemeldeten Modus. Mehrere Projekte können sich einen Broker teilen, wenn sie unter ihren jeweiligen Projektpfaden veröffentlichen.
 
+Für Handbefehle gelten diese MQTT-Sollwerte. Die Zuordnungen stehen unter `COMMAND_MODES` in `.app/mqtt_response.py`.
+
+| MQTT-Feld | Sollwerte |
+| --- | --- |
+| `inverter_opMode` | 1 `energySafe`, 2 `standby`, 3 `DCconnect`, 4 `ACconnect`, 5 `CCCV` |
+| `container_1_opMode` bis `container_3_opMode` | 1 `powerOn`, 2 `powerOff` |
+
 ## Bedienung
 
 `Start.cmd` doppelklicken, den gewünschten Node auswählen und auf den passenden Befehlsbutton klicken. Die Buttons stammen aus `.app/validCommands`. Beim Start ist der erste konfigurierte Node vorausgewählt. Der Controller muss SSH auf Port 22 und die Anmeldung als `root` mit Passwort erlauben.
+
+Sobald der ausgewählte Node per MQTT `node_opMode = 3` meldet, erscheinen in der scrollbaren Befehlsliste die Handbedienung des Inverters und die verfügbaren Container. Ein Container erscheint, wenn die MQTT-Payload seinen Schlüssel `container_1_opMode`, `container_2_opMode` oder `container_3_opMode` enthält. Beim Verlassen des Handbetriebs oder beim Node-Wechsel blendet die App die Zusatzbefehle aus.
+
+Die Inverter-Befehle stehen in drei Spalten. Die Buttons eines Containers stehen untereinander in der Spalte seiner Nummer.
 
 Die App abonniert den MQTT-Modus des ausgewählten Nodes beim Start und bei jedem Node-Wechsel. Einen beim Broker gespeicherten Modus zeigt sie sofort an. Andernfalls wartet sie auf die nächste Veröffentlichung. Grün markiert den empfangenen MQTT-Modus. Der gedrückte Button blinkt gelb, solange der Versand oder die Rückmeldung aussteht. Bei einem Fehler oder MQTT-Timeout leuchtet er kurz rot. Das scrollbare Statusfeld wächst beim Vergrößern des Fensters mit. Neue Meldungen verändern die gewählte Fenstergröße nicht.
 

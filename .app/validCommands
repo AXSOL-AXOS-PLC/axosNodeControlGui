@@ -2,3 +2,15 @@
 'OpModeInverterStop!' - Inverter stoppen
 'OpModeManual!' - Node auf Handbetrieb setzen
 'OpModeTuStop!' - Node stoppen (Container und Inverter)
+
+'ManualInverterEnergySafe!' - Inverter auf EnergySafe setzen
+'ManualInverterStandby!' - Inverter auf Standby setzen
+'ManualInverterDCconnect!' - Inverter auf DC Connect setzen
+'ManualInverterACconnect!' - Inverter auf AC Connect setzen
+'ManualInverterCCCV!' - Inverter auf CCCV setzen
+'ManualContainer1On!' - Container 1 zuschalten
+'ManualContainer1Off!' - Container 1 abschalten
+'ManualContainer2On!' - Container 2 zuschalten
+'ManualContainer2Off!' - Container 2 abschalten
+'ManualContainer3On!' - Container 3 zuschalten
+'ManualContainer3Off!' - Container 3 abschalten

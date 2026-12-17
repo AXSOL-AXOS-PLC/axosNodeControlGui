@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 from dataclasses import dataclass, field
 from threading import Event
@@ -14,11 +16,22 @@ MODE_NAMES = {
     3: "manualMode",
     4: "tuStop",
 }
-COMMAND_MODES = {
-    "OpModeInverterStop!": 1,
-    "OpModeAutomatic!": 2,
-    "OpModeManual!": 3,
-    "OpModeTuStop!": 4,
+INVERTER_MODE_NAMES = {
+    0: "unknown",
+    1: "energySafe",
+    2: "standby",
+    3: "DCconnect",
+    4: "ACconnect",
+    5: "CCCV",
+}
+CONTAINER_MODE_NAMES = {0: "unknown", 1: "powerOn", 2: "powerOff"}
+NODE_MODE_FIELD = "node_opMode"
+INVERTER_MODE_FIELD = "inverter_opMode"
+CONTAINER_MODE_FIELDS = {number: f"container_{number}_opMode" for number in range(1, 4)}
+MODE_FIELDS = {
+    NODE_MODE_FIELD: MODE_NAMES,
+    INVERTER_MODE_FIELD: INVERTER_MODE_NAMES,
+    **dict.fromkeys(CONTAINER_MODE_FIELDS.values(), CONTAINER_MODE_NAMES),
 }
 
 
@@ -36,17 +49,73 @@ class Broker:
         return f"{self.project}/Node/1/cmdResponse"
 
 
-def parse_mode(payload):
+@dataclass(frozen=True)
+class NodeState:
+    mode: int
+    component_modes: dict[str, int | None]
+
+    @property
+    def containers(self):
+        return frozenset(
+            number for number, name in CONTAINER_MODE_FIELDS.items() if name in self.component_modes
+        )
+
+
+@dataclass(frozen=True)
+class ModeTarget:
+    field: str
+    value: int
+
+    def reported_value(self, state):
+        if self.field == NODE_MODE_FIELD:
+            return state.mode
+        if state.mode == 3:
+            return state.component_modes.get(self.field)
+        return None
+
+    def matches(self, state):
+        return state is not None and self.reported_value(state) == self.value
+
+    def describe(self, value):
+        return f"{self.field} = {MODE_FIELDS[self.field][value]} ({value})"
+
+
+COMMAND_MODES = {
+    "OpModeInverterStop!": ModeTarget(NODE_MODE_FIELD, 1),
+    "OpModeAutomatic!": ModeTarget(NODE_MODE_FIELD, 2),
+    "OpModeManual!": ModeTarget(NODE_MODE_FIELD, 3),
+    "OpModeTuStop!": ModeTarget(NODE_MODE_FIELD, 4),
+    "ManualInverterEnergySafe!": ModeTarget(INVERTER_MODE_FIELD, 1),
+    "ManualInverterStandby!": ModeTarget(INVERTER_MODE_FIELD, 2),
+    "ManualInverterDCconnect!": ModeTarget(INVERTER_MODE_FIELD, 3),
+    "ManualInverterACconnect!": ModeTarget(INVERTER_MODE_FIELD, 4),
+    "ManualInverterCCCV!": ModeTarget(INVERTER_MODE_FIELD, 5),
+    **{
+        f"ManualContainer{number}{action}!": ModeTarget(name, value)
+        for number, name in CONTAINER_MODE_FIELDS.items()
+        for action, value in (("On", 1), ("Off", 2))
+    },
+}
+
+
+def parse_node_state(payload):
     try:
         data = json.loads(payload)
     except (ValueError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
-    mode = data.get("node_opMode")
-    if type(mode) in (int, float) and mode in MODE_NAMES:
-        return int(mode)
-    return None
+    fields = {"".join(key.split()).casefold(): value for key, value in data.items()}
+    modes = {}
+    for name, states in MODE_FIELDS.items():
+        key = name.casefold()
+        if key in fields:
+            value = fields[key]
+            modes[name] = int(value) if type(value) in (int, float) and value in states else None
+    mode = modes.pop(NODE_MODE_FIELD, None)
+    if mode is None:
+        return None
+    return NodeState(mode, modes)
 
 
 def mqtt_client(reconnect):
@@ -106,9 +175,9 @@ class ModeMonitor:
 
     def on_message(self, _client, _userdata, message):
         if message.topic == self.broker.response_topic:
-            mode = parse_mode(message.payload)
-            if mode is not None:
-                self.report(mode)
+            state = parse_node_state(message.payload)
+            if state is not None:
+                self.report(state)
 
     def start(self):
         start_client(self.client, self.broker)
@@ -166,13 +235,15 @@ class CommandResponse:
             return
         if not self.armed.is_set() or message.retain or message.topic != self.broker.response_topic:
             return
-        mode = parse_mode(message.payload)
-        if mode is None:
+        state = parse_node_state(message.payload)
+        if state is None:
             return
-        self.last_mode = mode
         if self.mode_reported is not None:
-            self.mode_reported(self.last_mode)
-        if self.last_mode == self.expected_mode:
+            self.mode_reported(state)
+        value = self.expected_mode.reported_value(state)
+        if value is not None:
+            self.last_mode = value
+        if value == self.expected_mode.value:
             self.confirmed = True
             self.finished.set()
 
@@ -188,14 +259,14 @@ class CommandResponse:
 
     def wait(self):
         self.finished.wait(MQTT_TIMEOUT)
-        expected = MODE_NAMES[self.expected_mode]
+        expected = self.expected_mode.describe(self.expected_mode.value)
         if self.confirmed:
-            return True, f"MQTT meldet {expected} ({self.expected_mode})."
+            return True, f"MQTT meldet {expected}."
         reason = self.error or f"MQTT-Zeitlimit auf {self.broker.response_topic} erreicht."
-        detail = f"{reason} Erwartet wurde {expected} ({self.expected_mode})."
+        detail = f"{reason} Erwartet wurde {expected}."
         last_mode = self.last_mode
         if last_mode is not None:
-            detail += f" Zuletzt gemeldet wurde {MODE_NAMES[last_mode]} ({last_mode})."
+            detail += f" Zuletzt gemeldet wurde {self.expected_mode.describe(last_mode)}."
         return False, detail
 
     def close(self):

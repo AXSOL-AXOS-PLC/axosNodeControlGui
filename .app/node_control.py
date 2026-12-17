@@ -18,7 +18,7 @@ from uuid import uuid4
 import paramiko
 from dotenv import dotenv_values
 
-from mqtt_response import COMMAND_MODES, DEFAULT_PROJECT, MODE_NAMES, Broker, CommandResponse, ModeMonitor
+from mqtt_response import COMMAND_MODES, DEFAULT_PROJECT, MODE_NAMES, Broker, CommandResponse, ModeMonitor, NodeState
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -219,6 +219,15 @@ def load_commands(path):
     return commands
 
 
+def manual_command_group(command):
+    if command.startswith("ManualInverter"):
+        return "Inverter"
+    container = re.match(r"ManualContainer([0-9]+)", command)
+    if container:
+        return f"Container {container[1]}"
+    return None
+
+
 def send_command(host, password, command, before_write=None):
     # Separate temporary files prevent overlapping sends from sharing a file.
     temp_path = shlex.quote(f"/home/configs/node/.sshcommand-{uuid4().hex}.tmp")
@@ -321,8 +330,10 @@ def show_controls(root, nodes, commands):
     monitor = None
     monitor_generation = 0
     monitor_status = True
-    observed_mode = None
+    observed_state = None
+    available_manual_groups = set()
     buttons = []
+    manual_panels = {}
     active_command = None
     command_started = 0
     command_confirmed = False
@@ -343,9 +354,15 @@ def show_controls(root, nodes, commands):
         palette = PALETTES[theme]
         target_index = targets.current()
         enabled = target_index >= 0 and active_command is None
-        for command, button in buttons:
+        for group, group_panel in manual_panels.items():
+            if group in available_manual_groups:
+                group_panel.grid()
+            else:
+                group_panel.grid_remove()
+        for command, group, button in buttons:
             color = palette["button"]
-            if observed_mode is not None and COMMAND_MODES.get(command) == observed_mode:
+            target = COMMAND_MODES.get(command)
+            if target is not None and target.matches(observed_state):
                 color = palette["success"]
             if command == active_command and not command_confirmed:
                 colors = palette["pending"]
@@ -361,7 +378,7 @@ def show_controls(root, nodes, commands):
                 disabledforeground=palette["muted"],
                 highlightbackground=palette["window"],
                 highlightcolor=palette.get("focus", palette["border"]),
-                state="normal" if enabled else "disabled",
+                state="normal" if enabled and (group is None or group in available_manual_groups) else "disabled",
             )
 
     def apply_theme():
@@ -369,6 +386,7 @@ def show_controls(root, nodes, commands):
         window, surface = palette["window"], palette["surface"]
         text, border, selection = palette["text"], palette["border"], palette["selection"]
         root.configure(background=window)
+        command_canvas.configure(background=window)
         settings_menu.configure(
             background=window, foreground=text,
             activebackground=selection, activeforeground=text,
@@ -445,11 +463,13 @@ def show_controls(root, nodes, commands):
             monitor = None
 
     def select_target(_event=None):
-        nonlocal monitor, monitor_generation, monitor_status, observed_mode
+        nonlocal monitor, monitor_generation, monitor_status, observed_state
         stop_monitor()
         monitor_generation += 1
         generation = monitor_generation
-        observed_mode = None
+        observed_state = None
+        available_manual_groups.clear()
+        command_canvas.yview_moveto(0)
         monitor_status = True
         paint_buttons()
         broker = nodes[targets.current()].broker
@@ -464,8 +484,8 @@ def show_controls(root, nodes, commands):
             stop_monitor()
             set_status(f"MQTT-Verbindung fehlgeschlagen. {error}")
 
-    def poll_monitor():
-        nonlocal observed_mode, monitor_timer
+    def update_monitor():
+        nonlocal observed_state
         while True:
             try:
                 generation, update = monitor_events.get_nowait()
@@ -473,17 +493,26 @@ def show_controls(root, nodes, commands):
                 break
             if generation != monitor_generation:
                 continue
-            if isinstance(update, int):
-                observed_mode = update
+            if isinstance(update, NodeState):
+                observed_state = update
+                available_manual_groups.clear()
+                if update.mode == 3:
+                    available_manual_groups.add("Inverter")
+                    available_manual_groups.update(f"Container {number}" for number in update.containers)
                 if monitor_status:
-                    set_status(f"MQTT meldet {MODE_NAMES[update]} ({update}).")
+                    set_status(f"MQTT meldet {MODE_NAMES[update.mode]} ({update.mode}).")
             elif isinstance(update, str):
-                observed_mode = None
+                observed_state = None
+                available_manual_groups.clear()
                 if monitor_status:
                     set_status(update)
-            elif monitor_status and observed_mode is None:
+            elif monitor_status and observed_state is None:
                 set_status("MQTT verbunden. Warte auf den aktuellen Modus …")
             paint_buttons()
+
+    def poll_monitor():
+        nonlocal monitor_timer
+        update_monitor()
         monitor_timer = root.after(100, poll_monitor)
 
     def close_window(event):
@@ -497,17 +526,21 @@ def show_controls(root, nodes, commands):
         flash_timer = None
         paint_buttons()
 
-    def send_selected(command):
+    def send_selected(command, group):
         nonlocal active_command, command_started, command_confirmed
         nonlocal failed_command, flash_timer, monitor_status
+        update_monitor()
         target_index = targets.current()
         if target_index < 0 or active_command is not None:
+            return
+        if group is not None and group not in available_manual_groups:
             return
         if flash_timer is not None:
             root.after_cancel(flash_timer)
             clear_failure()
         node = nodes[target_index]
         target_label = targets.get()
+        expected_mode = COMMAND_MODES.get(command)
         events = Queue()
         command_started = monotonic()
         command_confirmed = False
@@ -518,15 +551,15 @@ def show_controls(root, nodes, commands):
         paint_buttons()
 
         def wait_for_result():
-            nonlocal active_command, command_confirmed, failed_command, flash_timer, observed_mode
+            nonlocal active_command, command_confirmed, failed_command, flash_timer, observed_state
             try:
                 while True:
                     event = events.get_nowait()
                     if isinstance(event, CommandResult):
                         break
-                    if isinstance(event, int):
-                        observed_mode = event
-                        command_confirmed = COMMAND_MODES.get(command) == event
+                    if isinstance(event, NodeState):
+                        observed_state = event
+                        command_confirmed = expected_mode is not None and expected_mode.matches(event)
                     else:
                         set_status(event)
             except Empty:
@@ -556,17 +589,75 @@ def show_controls(root, nodes, commands):
         root.after(80, wait_for_result)
 
     ttk.Label(panel, text="Befehle").grid(sticky="w", pady=(14, 6))
-    for command, label in commands:
+    command_area = ttk.Frame(panel)
+    command_row = panel.grid_size()[1]
+    command_area.grid(row=command_row, column=0, sticky="nsew")
+    panel.rowconfigure(command_row, weight=2)
+    command_area.columnconfigure(0, weight=1)
+    command_area.rowconfigure(0, weight=1)
+    command_canvas = tk.Canvas(command_area, width=1, height=235, highlightthickness=0, yscrollincrement=24)
+    command_canvas.grid(row=0, column=0, sticky="nsew")
+    command_scrollbar = ttk.Scrollbar(command_area, orient="vertical", command=command_canvas.yview)
+    command_scrollbar.grid(row=0, column=1, sticky="ns")
+    command_canvas.configure(yscrollcommand=command_scrollbar.set)
+    command_list = ttk.Frame(command_canvas)
+    command_list.columnconfigure((0, 1, 2), weight=1, uniform="command_columns")
+    command_window = command_canvas.create_window(0, 0, window=command_list, anchor="nw")
+    command_canvas.bind("<Configure>", lambda event: command_canvas.itemconfigure(command_window, width=event.width))
+    command_list.bind("<Configure>", lambda _: command_canvas.configure(scrollregion=command_canvas.bbox(command_window)))
+
+    def scroll_commands(event):
+        command_canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+
+    command_canvas.bind("<MouseWheel>", scroll_commands)
+    command_list.bind("<MouseWheel>", scroll_commands)
+    group_positions = {}
+    for row, (command, label) in enumerate(commands):
+        group = manual_command_group(command)
+        parent = command_list
+        if group is not None:
+            inverter = group == "Inverter"
+            columns = 3 if inverter else 1
+            if group not in manual_panels:
+                group_panel = ttk.Frame(command_list)
+                group_panel.columnconfigure(tuple(range(columns)), weight=1, uniform="manual_buttons")
+                group_row = len(commands) if inverter else len(commands) + 1
+                group_column = 0 if inverter else int(group.removeprefix("Container ")) - 1
+                group_panel.grid(
+                    row=group_row, column=group_column, columnspan=columns,
+                    sticky="new", padx=0 if inverter else (0, 6), pady=(8, 0),
+                )
+                heading = ttk.Label(group_panel, text=group)
+                heading.grid(row=0, column=0, columnspan=columns, sticky="w", pady=(0, 4))
+                heading.bind("<MouseWheel>", scroll_commands)
+                group_panel.grid_remove()
+                manual_panels[group] = group_panel
+            parent = manual_panels[group]
+            if inverter:
+                label = label.removeprefix("Inverter auf ").removesuffix(" setzen")
+            elif label.startswith(f"{group} "):
+                label = label.removeprefix(f"{group} ")
+                label = label[:1].upper() + label[1:]
         button = tk.Button(
-            panel,
+            parent,
             text=label,
-            command=lambda selected=command: send_selected(selected),
+            command=lambda selected=command, command_group=group: send_selected(selected, command_group),
             anchor="w",
             padx=12,
             pady=6,
         )
-        button.grid(sticky="ew", pady=(0, 6))
-        buttons.append((command, button))
+        if group is None:
+            button.grid(row=row, column=0, columnspan=3, sticky="ew", pady=(0, 6))
+        else:
+            position = group_positions.get(group, 0)
+            button_row, button_column = divmod(position, columns)
+            button.grid(
+                row=button_row + 1, column=button_column, sticky="ew",
+                padx=(0, 6) if inverter else 0, pady=(0, 6),
+            )
+            group_positions[group] = position + 1
+        button.bind("<MouseWheel>", scroll_commands)
+        buttons.append((command, group, button))
     targets.bind("<<ComboboxSelected>>", select_target)
     status_panel = ttk.Frame(panel)
     status_row = panel.grid_size()[1]
