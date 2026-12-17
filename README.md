@@ -18,6 +18,7 @@ NODES='[
     "root_password": "hier-das-erste-passwort-eintragen",
     "mqtt": {
       "project": "ENCI2609",
+      "node_number": 1,
       "host": "mqtt-node1.example.net",
       "port": 1883,
       "username": "node1-reader",
@@ -31,6 +32,7 @@ NODES='[
     "root_password": "hier-das-zweite-passwort-eintragen",
     "mqtt": {
       "project": "TRLY2608",
+      "node_number": 2,
       "host": "mqtt-node2.example.net",
       "port": 1883,
       "username": "node2-reader",
@@ -49,6 +51,7 @@ NODES='[
 | `mqtt.host` | Hostname oder IP-Adresse des MQTT-Brokers. |
 | `mqtt.username`, `mqtt.password` | Zugangsdaten für das MQTT-Abonnement. |
 | `mqtt.project` | Projektpräfix des Topics. Der Standardwert ist `TRLY2608`. |
+| `mqtt.node_number` | Node-Nummer im MQTT-Topic als ganze Zahl ab 1. Der Standardwert ist 1. |
 | `mqtt.tls` | Standardmäßig `false`. Bei `true` prüft die App das Broker-Zertifikat. |
 | `mqtt.port` | JSON-Zahl. Der Standardport ist 1883 ohne TLS und 8883 mit TLS. |
 
@@ -58,7 +61,7 @@ Für den SSH-Versand mit Dateibestätigung genügt je Node ein Eintrag mit `name
 
 ## MQTT-Rückmeldung
 
-Das Antwort-Topic lautet `<project>/Node/1/cmdResponse`, zum Beispiel `ENCI2609/Node/1/cmdResponse`. Der Broker-Benutzer braucht Leserechte für dieses Topic.
+Das Antwort-Topic lautet `<project>/Node/<node_number>/cmdResponse`, zum Beispiel `ENCI2609/Node/2/cmdResponse` für `"project": "ENCI2609"` und `"node_number": 2`. Der Broker-Benutzer braucht Leserechte für dieses Topic.
 
 Für die Bestätigung eines Befehls wartet die App vor dem SSH-Versand auf das MQTT-Abonnement. Sie berücksichtigt neue Nachrichten ab dem Start des SSH-Schreibbefehls und ignoriert gespeicherte Nachrichten. Nach dem Versand wartet sie bis zu zehn Sekunden auf den Sollwert im zugehörigen MQTT-Feld. Bei einem anderen Modus zeigt sie nach Ablauf den zuletzt empfangenen Wert an. Falls das Abonnement fehlschlägt, läuft der SSH-Versand weiter und die App meldet die fehlende Rückmeldung.
 
@@ -69,7 +72,7 @@ Für die Bestätigung eines Befehls wartet die App vor dem SSH-Versand auf das M
 | `OpModeManual!` | 3 | `manualMode` |
 | `OpModeTuStop!` | 4 | `tuStop` |
 
-Der Wert 0 steht für `unknown`. Die Payload enthält keine Befehls-ID. Die App beobachtet den gemeldeten Modus. Mehrere Projekte können sich einen Broker teilen, wenn sie unter ihren jeweiligen Projektpfaden veröffentlichen.
+Der Wert 0 steht für `unknown`. Die Payload enthält keine Befehls-ID. Die App beobachtet den gemeldeten Modus. Auf einem gemeinsamen Broker unterscheidet sie die Topics anhand von Projekt und Node-Nummer.
 
 Für Handbefehle gelten diese MQTT-Sollwerte. Die Zuordnungen stehen unter `COMMAND_MODES` in `.app/mqtt_response.py`.
 

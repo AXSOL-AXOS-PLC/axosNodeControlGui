@@ -157,6 +157,9 @@ def parse_broker(value, label):
     project = value.get("project", DEFAULT_PROJECT)
     if not isinstance(project, str) or not re.fullmatch(r"[^/+#\x00]+", project.strip()):
         raise ValueError(f"{label}.project braucht einen einzelnen MQTT-Topic-Abschnitt.")
+    node_number = value.get("node_number", 1)
+    if type(node_number) is not int or node_number < 1:
+        raise ValueError(f"{label}.node_number muss eine ganze Zahl ab 1 sein.")
     return Broker(
         host=host.strip(),
         port=port,
@@ -164,6 +167,7 @@ def parse_broker(value, label):
         password=parse_password(value.get("password"), f"{label}.password"),
         tls=tls,
         project=project.strip(),
+        node_number=node_number,
     )
 
 

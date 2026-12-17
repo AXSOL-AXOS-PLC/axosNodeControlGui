@@ -43,10 +43,11 @@ class Broker:
     password: str = field(repr=False)
     tls: bool
     project: str = DEFAULT_PROJECT
+    node_number: int = 1
 
     @property
     def response_topic(self):
-        return f"{self.project}/Node/1/cmdResponse"
+        return f"{self.project}/Node/{self.node_number}/cmdResponse"
 
 
 @dataclass(frozen=True)
