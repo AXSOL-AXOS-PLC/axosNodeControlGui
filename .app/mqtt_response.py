@@ -170,8 +170,7 @@ class ModeMonitor:
         self.report("Verbindung zum MQTT-Broker fehlgeschlagen.")
 
     def on_disconnect(self, _client, _userdata, _flags, reason, _properties):
-        if reason.is_failure:
-            self.report(f"MQTT-Verbindung wurde getrennt ({reason}).")
+        self.report(f"MQTT-Verbindung wurde getrennt ({reason}).")
 
     def on_message(self, _client, _userdata, message):
         if message.topic == self.broker.response_topic:

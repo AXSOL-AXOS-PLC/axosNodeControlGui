@@ -25,6 +25,12 @@ BASE_DIR = Path(__file__).resolve().parent
 SETTINGS_FILE = Path(environ.get("LOCALAPPDATA") or Path.home() / ".config") / "AxosNodeControl" / "settings.json"
 COMMAND_FILE = "/home/configs/node/sshcommand"
 TIMEOUT = 10
+MQTT_INDICATORS = {
+    "off": ("#8b949e", "MQTT aus"),
+    "connecting": ("#d99a1a", "MQTT verbindet …"),
+    "connected": ("#2eae60", "MQTT verbunden"),
+    "error": ("#e34f4f", "MQTT Fehler"),
+}
 PALETTES = {
     "light": {
         "window": "#f0f0f0",
@@ -309,6 +315,25 @@ def dispatch_command(node, command, target_label, progress, mode_reported=None):
             response.close()
 
 
+def add_autohiding_scrollbar(view):
+    scrollbar = ttk.Scrollbar(view.master, orient="vertical", command=view.yview)
+    scrollbar.grid(row=0, column=1, sticky="ns")
+    # Keep wrapping and alignment stable when a scrollbar appears or disappears.
+    view.master.columnconfigure(1, minsize=scrollbar.winfo_reqwidth())
+    scrollbar.grid_remove()
+
+    def update_scrollbar(first, last):
+        scrollbar.set(first, last)
+        has_overflow = float(first) > 0 or float(last) < 1
+        is_visible = bool(scrollbar.winfo_manager())
+        if has_overflow and not is_visible:
+            scrollbar.grid()
+        elif not has_overflow and is_visible:
+            scrollbar.grid_remove()
+
+    view.configure(yscrollcommand=update_scrollbar)
+
+
 def show_controls(root, nodes, commands):
     root.title("Axos Node Control")
     root.resizable(True, True)
@@ -340,7 +365,15 @@ def show_controls(root, nodes, commands):
     failed_command = None
     flash_timer = None
 
-    ttk.Label(panel, text="Node").grid(sticky="w")
+    node_header = ttk.Frame(panel)
+    node_header.grid(sticky="ew", pady=(0, 3))
+    node_header.columnconfigure(0, weight=1)
+    ttk.Label(node_header, text="Node").grid(row=0, column=0, sticky="w")
+    mqtt_led = tk.Canvas(node_header, width=12, height=12, borderwidth=0, highlightthickness=0)
+    mqtt_led.grid(row=0, column=1, padx=(0, 4))
+    mqtt_dot = mqtt_led.create_oval(2, 2, 10, 10, outline="")
+    mqtt_label = ttk.Label(node_header, width=19)
+    mqtt_label.grid(row=0, column=2, sticky="e")
     targets = ttk.Combobox(
         panel,
         state="readonly",
@@ -349,6 +382,11 @@ def show_controls(root, nodes, commands):
     )
     targets.grid(sticky="ew")
     targets.current(0)
+
+    def show_mqtt_status(state):
+        color, label = MQTT_INDICATORS[state]
+        mqtt_led.itemconfigure(mqtt_dot, fill=color)
+        mqtt_label.configure(text=label)
 
     def paint_buttons():
         palette = PALETTES[theme]
@@ -387,6 +425,7 @@ def show_controls(root, nodes, commands):
         text, border, selection = palette["text"], palette["border"], palette["selection"]
         root.configure(background=window)
         command_canvas.configure(background=window)
+        mqtt_led.configure(background=window)
         settings_menu.configure(
             background=window, foreground=text,
             activebackground=selection, activeforeground=text,
@@ -462,8 +501,12 @@ def show_controls(root, nodes, commands):
             Thread(target=monitor.close, daemon=True).start()
             monitor = None
 
-    def select_target(_event=None):
+    def select_target(event=None):
         nonlocal monitor, monitor_generation, monitor_status, observed_state
+        if event is not None:
+            targets.selection_clear()
+            if targets.focus_get() == targets:
+                root.focus_set()
         stop_monitor()
         monitor_generation += 1
         generation = monitor_generation
@@ -474,14 +517,17 @@ def show_controls(root, nodes, commands):
         paint_buttons()
         broker = nodes[targets.current()].broker
         if broker is None:
+            show_mqtt_status("off")
             set_status("Zum Senden auf einen Befehlsbutton klicken.")
             return
+        show_mqtt_status("connecting")
         set_status("Verbindung zum MQTT-Broker wird aufgebaut …")
         monitor = ModeMonitor(broker, lambda update: monitor_events.put((generation, update)))
         try:
             monitor.start()
         except (OSError, ValueError, RuntimeError) as error:
             stop_monitor()
+            show_mqtt_status("error")
             set_status(f"MQTT-Verbindung fehlgeschlagen. {error}")
 
     def update_monitor():
@@ -504,10 +550,13 @@ def show_controls(root, nodes, commands):
             elif isinstance(update, str):
                 observed_state = None
                 available_manual_groups.clear()
+                show_mqtt_status("error")
                 if monitor_status:
                     set_status(update)
-            elif monitor_status and observed_state is None:
-                set_status("MQTT verbunden. Warte auf den aktuellen Modus …")
+            elif update is None:
+                show_mqtt_status("connected")
+                if monitor_status and observed_state is None:
+                    set_status("MQTT verbunden. Warte auf den aktuellen Modus …")
             paint_buttons()
 
     def poll_monitor():
@@ -597,9 +646,7 @@ def show_controls(root, nodes, commands):
     command_area.rowconfigure(0, weight=1)
     command_canvas = tk.Canvas(command_area, width=1, height=235, highlightthickness=0, yscrollincrement=24)
     command_canvas.grid(row=0, column=0, sticky="nsew")
-    command_scrollbar = ttk.Scrollbar(command_area, orient="vertical", command=command_canvas.yview)
-    command_scrollbar.grid(row=0, column=1, sticky="ns")
-    command_canvas.configure(yscrollcommand=command_scrollbar.set)
+    add_autohiding_scrollbar(command_canvas)
     command_list = ttk.Frame(command_canvas)
     command_list.columnconfigure((0, 1, 2), weight=1, uniform="command_columns")
     command_window = command_canvas.create_window(0, 0, window=command_list, anchor="nw")
@@ -678,9 +725,7 @@ def show_controls(root, nodes, commands):
         state="disabled",
     )
     status.grid(row=0, column=0, sticky="nsew")
-    scrollbar = ttk.Scrollbar(status_panel, orient="vertical", command=status.yview)
-    scrollbar.grid(row=0, column=1, sticky="ns")
-    status.configure(yscrollcommand=scrollbar.set)
+    add_autohiding_scrollbar(status)
     settings_menu.add_command(command=toggle_theme)
     root.bind("<Map>", apply_caption_on_map, add="+")
     apply_theme()

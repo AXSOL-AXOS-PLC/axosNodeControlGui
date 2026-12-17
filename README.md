@@ -86,6 +86,8 @@ Sobald der ausgewählte Node per MQTT `node_opMode = 3` meldet, erscheinen in de
 
 Die Inverter-Befehle stehen in drei Spalten. Die Buttons eines Containers stehen untereinander in der Spalte seiner Nummer.
 
+Die MQTT-LED neben der Node-Auswahl leuchtet gelb beim Verbindungsaufbau, grün bei aktivem Abonnement und rot bei einem Fehler oder Verbindungsabbruch. Grau steht für einen Node ohne MQTT-Konfiguration.
+
 Die App abonniert den MQTT-Modus des ausgewählten Nodes beim Start und bei jedem Node-Wechsel. Einen beim Broker gespeicherten Modus zeigt sie sofort an. Andernfalls wartet sie auf die nächste Veröffentlichung. Grün markiert den empfangenen MQTT-Modus. Der gedrückte Button blinkt gelb, solange der Versand oder die Rückmeldung aussteht. Bei einem Fehler oder MQTT-Timeout leuchtet er kurz rot. Das scrollbare Statusfeld wächst beim Vergrößern des Fensters mit. Neue Meldungen verändern die gewählte Fenstergröße nicht.
 
 Unter **Einstellungen** kannst du mit **Dark Stil aktivieren** oder **Light Stil aktivieren** zum jeweils anderen Stil wechseln. Der dunkle Stil ist an VS Code angelehnt. Die Windows-Titelleiste folgt der Auswahl. Die App speichert den Stil für dein Windows-Konto und lädt ihn beim nächsten Start.
