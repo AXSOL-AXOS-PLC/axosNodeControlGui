@@ -2,6 +2,8 @@
 
 ## Einrichtung unter Windows
 
+Das Release-ZIP im Explorer über **Alle extrahieren** vollständig entpacken. `Start.cmd` anschließend im entpackten Ordner öffnen. Dort liegt auch der Unterordner `.app` mit dem Installationsskript und dem Programmcode.
+
 Unter Windows x64 prüft `Start.cmd` Python, Tkinter und die benötigten Python-Pakete. Bei Bedarf legt es `.app/.venv` an und installiert fehlende Komponenten aus `.app/installers`. Wenn dort Dateien fehlen, nutzt es python.org oder PyPI.
 
 Für einen Rechner ohne Internet den Projektordner einschließlich `.app/installers` kopieren. Der Ordner enthält den Windows-x64-Installer für Python 3.14 mit Tkinter und pip sowie die Offline-Pakete für Python 3.13 und 3.14. `.app/.venv` wird auf dem Zielrechner erstellt.
