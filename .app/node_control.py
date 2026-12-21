@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import sys
 import tkinter as tk
 from dataclasses import dataclass, field
 from ipaddress import ip_address
@@ -22,6 +23,8 @@ from mqtt_response import COMMAND_MODES, DEFAULT_PROJECT, MODE_NAMES, Broker, Co
 
 
 BASE_DIR = Path(__file__).resolve().parent
+WINDOW_ICON = BASE_DIR / "assets" / "axosNodeControl.ico"
+WINDOWS_APP_ID = "AXSOL.AxosNodeControl"
 SETTINGS_FILE = Path(environ.get("LOCALAPPDATA") or Path.home() / ".config") / "AxosNodeControl" / "settings.json"
 COMMAND_FILE = "/home/configs/node/sshcommand"
 TIMEOUT = 10
@@ -340,6 +343,8 @@ def add_autohiding_scrollbar(view):
 
 def show_controls(root, nodes, commands):
     root.title("Axos Node Control")
+    if root.tk.call("tk", "windowingsystem") == "win32" and WINDOW_ICON.is_file():
+        root.iconbitmap(str(WINDOW_ICON))
     root.resizable(True, True)
     root.rowconfigure(1, weight=1)
     root.columnconfigure(0, weight=1)
@@ -372,7 +377,7 @@ def show_controls(root, nodes, commands):
     node_header = ttk.Frame(panel)
     node_header.grid(sticky="ew", pady=(0, 3))
     node_header.columnconfigure(0, weight=1)
-    ttk.Label(node_header, text="Node").grid(row=0, column=0, sticky="w")
+    ttk.Label(node_header, text="Projekt / Node").grid(row=0, column=0, sticky="w")
     mqtt_led = tk.Canvas(node_header, width=12, height=12, borderwidth=0, highlightthickness=0)
     mqtt_led.grid(row=0, column=1, padx=(0, 4))
     mqtt_dot = mqtt_led.create_oval(2, 2, 10, 10, outline="")
@@ -385,7 +390,6 @@ def show_controls(root, nodes, commands):
         values=[f"{node.name} ({node.ip})" for node in nodes],
     )
     targets.grid(sticky="ew")
-    targets.current(0)
 
     def show_mqtt_status(state):
         color, label = MQTT_INDICATORS[state]
@@ -519,7 +523,18 @@ def show_controls(root, nodes, commands):
         command_canvas.yview_moveto(0)
         monitor_status = True
         paint_buttons()
-        broker = nodes[targets.current()].broker
+        target_index = targets.current()
+        if target_index < 0:
+            command_heading.grid_remove()
+            command_area.grid_remove()
+            panel.rowconfigure(command_row, weight=0)
+            show_mqtt_status("off")
+            set_status("Bitte zuerst ein Projekt im Dropdown auswählen.")
+            return
+        command_heading.grid()
+        command_area.grid()
+        panel.rowconfigure(command_row, weight=2)
+        broker = nodes[target_index].broker
         if broker is None:
             show_mqtt_status("off")
             set_status("Zum Senden auf einen Befehlsbutton klicken.")
@@ -641,7 +656,8 @@ def show_controls(root, nodes, commands):
         Thread(target=worker, daemon=True).start()
         root.after(80, wait_for_result)
 
-    ttk.Label(panel, text="Befehle").grid(sticky="w", pady=(14, 6))
+    command_heading = ttk.Label(panel, text="Befehle")
+    command_heading.grid(sticky="w", pady=(14, 6))
     command_area = ttk.Frame(panel)
     command_row = panel.grid_size()[1]
     command_area.grid(row=command_row, column=0, sticky="nsew")
@@ -743,6 +759,14 @@ def show_controls(root, nodes, commands):
 
 
 def main():
+    if sys.platform == "win32":
+        from ctypes import WinDLL, wintypes
+
+        # Give the GUI its own taskbar identity before Tk creates a window.
+        set_app_id = WinDLL("shell32").SetCurrentProcessExplicitAppUserModelID
+        set_app_id.argtypes = (wintypes.LPCWSTR,)
+        set_app_id(WINDOWS_APP_ID)
+
     root = tk.Tk()
     root.withdraw()
     try:

@@ -8,9 +8,13 @@
 'ManualInverterDCconnect!' - Inverter auf DC Connect setzen
 'ManualInverterACconnect!' - Inverter auf AC Connect setzen
 'ManualInverterCCCV!' - Inverter auf CCCV setzen
+'resetInv!' - Error/Warning reset Inverter
 'ManualContainer1On!' - Container 1 zuschalten
 'ManualContainer1Off!' - Container 1 abschalten
+'resetCnt1!' - Error/Warning reset Container 1
 'ManualContainer2On!' - Container 2 zuschalten
 'ManualContainer2Off!' - Container 2 abschalten
+'resetCnt2!' - Error/Warning reset Container 2
 'ManualContainer3On!' - Container 3 zuschalten
 'ManualContainer3Off!' - Container 3 abschalten
+'resetCnt3!' - Error/Warning reset Container 3

@@ -1,5 +1,7 @@
 # Axos Node Control
 
+<img src=".app/assets/axosNodeControl-logo.png" width="112" height="112" alt="Axos Node Control Pixelart-Logo">
+
 ## Einrichtung unter Windows
 
 Das Release-ZIP im Explorer über **Alle extrahieren** vollständig entpacken. `Start.cmd` anschließend im entpackten Ordner öffnen. Dort liegt auch der Unterordner `.app` mit dem Installationsskript und dem Programmcode.
@@ -85,7 +87,7 @@ Für Handbefehle gelten diese MQTT-Sollwerte. Die Zuordnungen stehen unter `COMM
 
 ## Bedienung
 
-`Start.cmd` doppelklicken, den gewünschten Node auswählen und auf den passenden Befehlsbutton klicken. Die Buttons stammen aus `.app/validCommands`. Beim Start ist der erste konfigurierte Node vorausgewählt. Der Controller muss SSH auf Port 22 und die Anmeldung als `root` mit Passwort erlauben.
+`Start.cmd` doppelklicken und das gewünschte Projekt im Dropdown auswählen. Beim Start ist das Dropdown leer. Nach der Auswahl erscheinen die Befehlsbuttons aus `.app/validCommands` für den gewählten Node. Der Controller muss SSH auf Port 22 und die Anmeldung als `root` mit Passwort erlauben.
 
 Sobald der ausgewählte Node per MQTT `node_opMode = 3` meldet, erscheinen in der scrollbaren Befehlsliste die Handbedienung des Inverters und die verfügbaren Container. Ein Container erscheint, wenn die MQTT-Payload seinen Schlüssel `container_1_opMode`, `container_2_opMode` oder `container_3_opMode` enthält. Beim Verlassen des Handbetriebs oder beim Node-Wechsel blendet die App die Zusatzbefehle aus.
 
@@ -93,7 +95,7 @@ Die Inverter-Befehle stehen in drei Spalten. Die Buttons eines Containers stehen
 
 Die MQTT-LED neben der Node-Auswahl leuchtet gelb beim Verbindungsaufbau, grün bei aktivem Abonnement und rot bei einem Fehler oder Verbindungsabbruch. Grau steht für einen Node ohne MQTT-Konfiguration.
 
-Die App abonniert den MQTT-Modus des ausgewählten Nodes beim Start und bei jedem Node-Wechsel. Einen beim Broker gespeicherten Modus zeigt sie sofort an. Andernfalls wartet sie auf die nächste Veröffentlichung. Grün markiert den empfangenen MQTT-Modus. Der gedrückte Button blinkt gelb, solange der Versand oder die Rückmeldung aussteht. Bei einem Fehler oder MQTT-Timeout leuchtet er kurz rot. Das scrollbare Statusfeld wächst beim Vergrößern des Fensters mit. Neue Meldungen verändern die gewählte Fenstergröße nicht.
+Die App abonniert den MQTT-Modus nach der ersten Projektauswahl und bei jedem Node-Wechsel. Einen beim Broker gespeicherten Modus zeigt sie sofort an. Andernfalls wartet sie auf die nächste Veröffentlichung. Grün markiert den empfangenen MQTT-Modus. Der gedrückte Button blinkt gelb, solange der Versand oder die Rückmeldung aussteht. Bei einem Fehler oder MQTT-Timeout leuchtet er kurz rot. Das scrollbare Statusfeld wächst beim Vergrößern des Fensters mit. Neue Meldungen verändern die gewählte Fenstergröße nicht.
 
 Unter **Einstellungen** kannst du mit **Dark Stil aktivieren** oder **Light Stil aktivieren** zum jeweils anderen Stil wechseln. Der dunkle Stil ist an VS Code angelehnt. Die Windows-Titelleiste folgt der Auswahl. Die App speichert den Stil für dein Windows-Konto und lädt ihn beim nächsten Start.
 
